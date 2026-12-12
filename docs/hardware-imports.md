@@ -1,5 +1,7 @@
 # Direct Hardware Imports in `oreoOS/` and `apps/`
 
+Recorded against `main` @ `74bb85b` (line numbers may drift as `main` advances).
+
 Modules importing `machine` or `oreoWare` directly instead of going through `oreoOS/api.py` (collected via `grep`).
 
 | Module | What it imports | What it uses it for | Line numbers |
@@ -20,7 +22,7 @@ Modules importing `machine` or `oreoWare` directly instead of going through `ore
 | `oreoOS/gestures.py` | `oreoWare` (`imu as _imu_mod`) | Calls `_imu_mod.detect()` when `os_obj._imu` is not already cached | 81, 84–90 |
 | `oreoOS/launcher.py` | `oreoWare` (`bt as _bt`, `bt`, `os.OS`), `machine` | Calls `_bt.watchdog_tick()`, constructs `OS()`, calls `machine.reset()`, and initializes `bt` via `bt.init_from_config()` | 761–762, 1177, 1185, 1237–1238, 1273–1276 |
 | `oreoOS/pair_prompt.py` | `oreoWare` (`bt`) | Calls `bt.peek_pair_prompt()`, `bt.accept_pair_prompt()`, and `bt.reject_pair_prompt()` | 52–53, 74–75, 83–84 |
-| `apps/wifi/src/app.py` | `oreoWare` (`wifi`) | Assigns `self._wifi = wifi` and references `wifi.CONN_*` / `wifi.debug_dump()` | 140–141, 172, 1037 |
+| `apps/wifi/src/app.py` | `oreoWare` (`wifi`) | Assigns `self._wifi = wifi`, uses `wifi.CONN_*` / `wifi.debug_dump()`, and calls `self._wifi` methods (`info`, `get_power_mode`, `list_saved`, `connect_target`, `POWER_MODES`, `set_power_mode`, `scan_seq`, `get_saved`, `set_priority`, `remove_saved`, `add_saved`, `connect_begin`, `connect_cancel`, `connect_last_code`, `classify_status`, `status_name`, `scan_poll`, `scan_busy`, `connect_poll`, `speed_test`, `ping`, `nearby`, `signal_level`, `connect_elapsed_ms`, `connect_timeout_ms`) | 140–141, 172, 200–1000, 1037 |
 | `apps/updates/src/app.py` | `machine` | Calls `machine.reset()` | 443–444 |
-| `apps/settings/src/app.py` | `oreoWare` (`wifi as _w`, `bt as _b`), `machine` | Stores `self._wifi = _w` and `self._bt = _b`, checks `self._bt.is_active()`, and calls `machine.reset()` | 149–151, 341–342, 416–419 |
+| `apps/settings/src/app.py` | `oreoWare` (`wifi as _w`, `bt as _b`), `machine` | Stores `self._wifi = _w` and `self._bt = _b`, calls `self._wifi` methods (`auto_begin`, `radio_off`, `disconnect`, `is_connected`), checks `self._bt.is_active()`, and calls `machine.reset()` | 149–151, 234–241, 341–342, 416–419, 470 |
 | `apps/about/src/info.py` | `machine`, `oreoWare` (`wifi`) | Computes CPU MHz via `machine.freq() // 1000000`; reads `wifi.is_connected()`, `wifi.ip()`, and `wifi.ssid()` | 94–95, 112–115 |
