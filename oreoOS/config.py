@@ -61,13 +61,15 @@ def _split_csv(s):
 #     WIFI_SSID=home_net,elixpo_srv,office
 #     WIFI_PASSWORD=homepass,srvpass,officepass
 #
-# WIFI_SSIDS / WIFI_PASSWORDS are the full lists. The singular
-# WIFI_SSID / WIFI_PASSWORD constants below are the FIRST entry —
-# kept for backward compatibility with any older code that read them
-# directly. Boot-time wifi.py uses WIFI_NETWORKS (computed from
-# both lists) and merges into /wifi.json on every boot.
+# WIFI_SSIDS skips empty/blank entries; WIFI_PASSWORDS keeps empty
+# entries by position so open networks (empty password) do not shift
+# later passwords. The singular WIFI_SSID / WIFI_PASSWORD constants
+# below are the FIRST entry — kept for backward compatibility with any
+# older code that read them directly. Boot-time wifi.py uses
+# WIFI_NETWORKS (computed from both lists) and merges into /wifi.json
+# on every boot.
 WIFI_SSIDS        = _split_csv(_env.get("WIFI_SSID",     ""))
-WIFI_PASSWORDS    = _split_csv(_env.get("WIFI_PASSWORD", ""))
+WIFI_PASSWORDS    = [p.strip() for p in (_env.get("WIFI_PASSWORD", "") or "").split(",")]
 WIFI_SSID         = WIFI_SSIDS[0]      if WIFI_SSIDS     else ""
 WIFI_PASSWORD     = WIFI_PASSWORDS[0]  if WIFI_PASSWORDS else ""
 
