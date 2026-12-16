@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_imu_module():
+    stubbed_keys = ("oreoWare", "oreoWare.pins")
+    had_prev = {key: key in sys.modules for key in stubbed_keys}
+    prev_mods = {key: sys.modules.get(key) for key in stubbed_keys}
+
     ware_pkg = types.ModuleType("oreoWare")
     ware_pkg.__path__ = [str(ROOT / "oreoWare")]
     pins_mod = types.ModuleType("oreoWare.pins")
@@ -27,10 +31,17 @@ def _load_imu_module():
     sys.modules["oreoWare"] = ware_pkg
     sys.modules["oreoWare.pins"] = pins_mod
 
-    spec = importlib.util.spec_from_file_location("oreo_imu_under_test", ROOT / "oreoWare/imu.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    try:
+        spec = importlib.util.spec_from_file_location("oreo_imu_under_test", ROOT / "oreoWare/imu.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        for key in stubbed_keys:
+            if had_prev[key]:
+                sys.modules[key] = prev_mods[key]
+            else:
+                sys.modules.pop(key, None)
 
 
 imu_mod = _load_imu_module()
@@ -80,8 +91,8 @@ class ImuDriverHostTest(unittest.TestCase):
         )
 
     def test_unit_conversions_and_temperature_formula(self):
-        # Z = 16384 -> +1.0 g; Gyro X = 131 -> +1.0 dps; temp_raw = 0 -> 36.53 C
-        temp_raw = 340  # (340 / 340.0) + 36.53 = 37.53 C
+        # Z = 16384 -> +1.0 g; Gyro X = 131 -> +1.0 dps; temp_raw = 340 -> 37.53 C
+        temp_raw = 340
         bus = FakeI2C(_pack_burst(ax=0, ay=0, az=16384, temp_raw=temp_raw, gx=131, gy=0, gz=0))
         sensor = imu_mod.MPU6050(i2c=bus)
 
@@ -105,7 +116,6 @@ class ImuDriverHostTest(unittest.TestCase):
         self.assertAlmostEqual(temp_c, 37.53, places=6)
 
     def test_calibrate_computes_biases_and_subtracts_on_subsequent_reads(self):
-        # Constant raw sample: ax=1638 (+0.1g), ay=-1638 (-0.1g), az=16384 (+1.0g), gx=262 (+2.0 dps)
         bus = FakeI2C(_pack_burst(ax=1638, ay=-1638, az=16384, temp_raw=0, gx=262, gy=0, gz=0))
         sensor = imu_mod.MPU6050(i2c=bus)
 
@@ -122,7 +132,6 @@ class ImuDriverHostTest(unittest.TestCase):
         self.assertAlmostEqual(g_bias[1], 0.0, places=6)
         self.assertAlmostEqual(g_bias[2], 0.0, places=6)
 
-        # Subsequent reads subtract biases -> flat (0, 0, +1g) and zero gyro
         ax, ay, az = sensor.read_accel_g()
         self.assertAlmostEqual(ax, 0.0, places=6)
         self.assertAlmostEqual(ay, 0.0, places=6)
@@ -134,30 +143,25 @@ class ImuDriverHostTest(unittest.TestCase):
         self.assertAlmostEqual(gz, 0.0, places=6)
 
     def test_tilt_deg_flat_and_plus_minus_90_degrees(self):
-        # Flat (0, 0, +1g) -> (0.0, 0.0)
         bus = FakeI2C(_pack_burst(ax=0, ay=0, az=16384))
         sensor = imu_mod.MPU6050(i2c=bus)
         pitch, roll = sensor.tilt_deg()
         self.assertAlmostEqual(pitch, 0.0, places=6)
         self.assertAlmostEqual(roll, 0.0, places=6)
 
-        # Pitch +90 deg: ay = +16384 (+1g), az = 0
         bus.burst_payload = bytearray(_pack_burst(ax=0, ay=16384, az=0))
         pitch, roll = sensor.tilt_deg()
         self.assertAlmostEqual(pitch, 90.0, places=5)
         self.assertTrue(math.isfinite(roll))
 
-        # Pitch -90 deg: ay = -16384 (-1g), az = 0
         bus.burst_payload = bytearray(_pack_burst(ax=0, ay=-16384, az=0))
         pitch, roll = sensor.tilt_deg()
         self.assertAlmostEqual(pitch, -90.0, places=5)
 
-        # Roll +90 deg: ax = +16384 (+1g), az = 0
         bus.burst_payload = bytearray(_pack_burst(ax=16384, ay=0, az=0))
         _pitch, roll = sensor.tilt_deg()
         self.assertAlmostEqual(roll, 90.0, places=5)
 
-        # Roll -90 deg: ax = -16384 (-1g), az = 0
         bus.burst_payload = bytearray(_pack_burst(ax=-16384, ay=0, az=0))
         _pitch, roll = sensor.tilt_deg()
         self.assertAlmostEqual(roll, -90.0, places=5)
@@ -188,7 +192,6 @@ class ImuDriverHostTest(unittest.TestCase):
         sensor = imu_mod.MPU6050(i2c=bus)
         bus.writes.clear()
 
-        # thresh_mg=1000 -> 500 > 255 -> clamped to 255 (0xFF); duration_ms=500 -> clamped to 255
         sensor.enable_motion_int(thresh_mg=1000, duration_ms=500)
         self.assertEqual(
             bus.writes,
@@ -200,7 +203,6 @@ class ImuDriverHostTest(unittest.TestCase):
             ],
         )
 
-        # Low values clamp to 1
         bus.writes.clear()
         sensor.enable_motion_int(thresh_mg=0, duration_ms=0)
         self.assertEqual(
