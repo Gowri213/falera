@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,13 +29,13 @@ class BondsStoreTest(unittest.TestCase):
     def setUp(self):
         self._orig_cwd = os.getcwd()
         self._tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmpdir.cleanup)
+        self.addCleanup(os.chdir, self._orig_cwd)
         os.chdir(self._tmpdir.name)
         bonds_mod._state = None
 
     def tearDown(self):
         bonds_mod._state = None
-        os.chdir(self._orig_cwd)
-        self._tmpdir.cleanup()
 
     def test_add_uppercases_mac_and_updates_existing_without_duplicate(self):
         self.assertTrue(bonds_mod.add("aa:bb:cc:dd:ee:01", "Phone", "phone"))
@@ -51,6 +52,25 @@ class BondsStoreTest(unittest.TestCase):
         self.assertEqual(updated["mac"], "AA:BB:CC:DD:EE:01")
         self.assertEqual(updated["name"], "Phone Pro")
         self.assertEqual(updated["kind"], "watch")
+
+    def test_add_rejects_empty_or_none_mac_and_allows_update_at_cap(self):
+        self.assertFalse(bonds_mod.add("", "Empty"))
+        self.assertFalse(bonds_mod.add(None, "NoneMac"))
+        self.assertEqual(bonds_mod.count(), 0)
+
+        self.assertTrue(bonds_mod.add("00:11:22:33:44:01", "Dev1", "phone"))
+        self.assertTrue(bonds_mod.add("00:11:22:33:44:02", "Dev2", "watch"))
+        self.assertTrue(bonds_mod.add("00:11:22:33:44:03", "Dev3", "sensor"))
+        self.assertEqual(bonds_mod.count(), bonds_mod.BOND_CAP)
+
+        with mock.patch.object(bonds_mod, "_now", return_value=9999):
+            self.assertTrue(bonds_mod.add("00:11:22:33:44:02", "Dev2 Updated", "audio"))
+
+        self.assertEqual(bonds_mod.count(), bonds_mod.BOND_CAP)
+        dev2 = next(b for b in bonds_mod.list_bonds() if b["mac"] == "00:11:22:33:44:02")
+        self.assertEqual(dev2["name"], "Dev2 Updated")
+        self.assertEqual(dev2["kind"], "audio")
+        self.assertEqual(dev2["last_seen_ts"], 9999)
 
     def test_fourth_distinct_device_is_refused_at_cap(self):
         self.assertEqual(bonds_mod.BOND_CAP, 3)
@@ -92,7 +112,36 @@ class BondsStoreTest(unittest.TestCase):
         self.assertIsNone(bonds_mod.get_secret(1, 0, key_with_mac))
         self.assertEqual(bonds_mod.get_secret(1, 0, other_key), b"\x03\x04")
 
-    def test_secret_delete_with_none_and_iter_by_sec_type(self):
+    def test_remove_negative_cases_leave_bonds_and_secrets_intact(self):
+        key = b"\x01\x02\x03"
+        val = b"\xaa\xbb"
+        self.assertTrue(bonds_mod.add("11:22:33:44:55:66", "Keeper", "phone"))
+        self.assertTrue(bonds_mod.set_secret(1, key, val))
+
+        for bad_mac in ("", None, "FF:FF:FF:FF:FF:FF"):
+            with self.subTest(mac=bad_mac):
+                self.assertFalse(bonds_mod.remove(bad_mac))
+
+        self.assertEqual(bonds_mod.count(), 1)
+        self.assertTrue(bonds_mod.is_paired("11:22:33:44:55:66"))
+        self.assertEqual(bonds_mod.get_secret(1, 0, key), val)
+
+    def test_touch_updates_timestamp_persists_and_noops_on_missing_or_empty(self):
+        with mock.patch.object(bonds_mod, "_now", return_value=1000):
+            self.assertTrue(bonds_mod.add("AA:BB:CC:11:22:00", "Watch", "watch"))
+
+        bonds_mod.touch("")
+        bonds_mod.touch(None)
+        bonds_mod.touch("FF:FF:FF:FF:FF:FF")
+        self.assertEqual(bonds_mod.list_bonds()[0]["last_seen_ts"], 1000)
+
+        with mock.patch.object(bonds_mod, "_now", return_value=2000):
+            bonds_mod.touch("aa:bb:cc:11:22:00")
+
+        bonds_mod._state = None
+        self.assertEqual(bonds_mod.list_bonds()[0]["last_seen_ts"], 2000)
+
+    def test_secret_delete_with_none_overwrite_missing_lookup_and_iter(self):
         k1 = b"\x01\x02"
         k2 = b"\x03\x04"
         k_other_type = b"\x05\x06"
@@ -100,16 +149,20 @@ class BondsStoreTest(unittest.TestCase):
         v2 = b"\x20\x21"
         v_other = b"\x30\x31"
 
+        # Missing exact key lookup & deleting an absent key are safe
+        self.assertIsNone(bonds_mod.get_secret(1, 0, b"\x99\x99"))
+        self.assertTrue(bonds_mod.set_secret(1, k1, None))
+
         self.assertTrue(bonds_mod.set_secret(1, k1, v1))
         self.assertTrue(bonds_mod.set_secret(2, k_other_type, v_other))
         self.assertTrue(bonds_mod.set_secret(1, k2, v2))
 
-        # Exact key lookup
-        self.assertEqual(bonds_mod.get_secret(1, 0, k1), v1)
-        self.assertEqual(bonds_mod.get_secret(1, 0, k2), v2)
+        # Overwriting an existing key updates its value in place
+        self.assertTrue(bonds_mod.set_secret(1, k1, b"\xaa\xbb"))
+        self.assertEqual(bonds_mod.get_secret(1, 0, k1), b"\xaa\xbb")
 
         # Positional iteration over sec_type=1 only, returning None past end
-        self.assertEqual(bonds_mod.get_secret(1, 0, None), (k1, v1))
+        self.assertEqual(bonds_mod.get_secret(1, 0, None), (k1, b"\xaa\xbb"))
         self.assertEqual(bonds_mod.get_secret(1, 1, None), (k2, v2))
         self.assertIsNone(bonds_mod.get_secret(1, 2, None))
 
