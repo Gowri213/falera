@@ -133,6 +133,10 @@ class ConfigEnvTest(unittest.TestCase):
             ],
             [("home", "p1"), ("office", "p3")],
         )
+        self.assertEqual(
+            [network["priority"] for network in config.WIFI_NETWORKS],
+            [1, 2],
+        )
 
     def test_priority_starts_at_one_and_follows_env_order(self):
         config = self.load_config_with_env(

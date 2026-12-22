@@ -51,11 +51,6 @@ WEATHER_NAME      = _env.get("WEATHER_NAME", "")
 BT_AUTO_ENABLE    = False
 TIMEZONE_OFFSET   = _float_or_none(_env.get("TIMEZONE_OFFSET")) or 0
 
-def _split_csv(s):
-    """Comma-separated env value → trimmed list. Empty entries dropped."""
-    return [p.strip() for p in (s or "").split(",") if p.strip()]
-
-
 def _split_csv_keep(s):
     """Comma-separated env value → trimmed list, keeping empty entries in place."""
     return [p.strip() for p in (s or "").split(",")]
