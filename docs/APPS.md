@@ -19,7 +19,8 @@ python3 tools/validate_app.py apps_market/my_app
 Then put it on a badge over USB (see [CLI.md](CLI.md) for the `falera`
 tool, or `python tools/deploy.py` for the whole OS) and open it from the
 Apps drawer. For the App Store, also run `python3 tools/build_store_index.py`
-(see [`apps_market/README.md`](../apps_market/README.md)).
+(see [`apps_market/README.md`](../apps_market/README.md) and the
+[App Store catalogue format](APP_STORE.md)).
 
 ## Folder layout
 
@@ -395,8 +396,9 @@ traceback with `oreoOS.crashlog`:
 
 - it prints on the USB console (`falera logs` shows it), and
 - it is appended to `/crash.log` on the badge, capped at 8 KB (the
-  oldest entries go first). Copy it to the computer with
-  `falera pull /crash.log`.
+  oldest entries go first). Read it with `falera logs --crashes` (or
+  `falera logs --crashes --clear` to remove it after), or copy the raw
+  file with `falera pull /crash.log`.
 
 A single bad frame does not crash the app: the OS prints the traceback
 of the first bad frame in a run on the console only (no flash write; later
